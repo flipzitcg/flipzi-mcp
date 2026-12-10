@@ -1,6 +1,6 @@
 import { Budget } from './budget.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.5.0';
 
 export interface ApiError {
   status: number;
@@ -18,6 +18,8 @@ export interface ClientOptions {
   baseUrl?: string;
   budget: Budget;
   tagClient?: boolean;
+  /** Hosted HTTP server: the key comes in a request header, not FLIPZI_API_KEY, and calls are tagged mcp-remote. */
+  remote?: boolean;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
@@ -36,6 +38,7 @@ export class FlipziClient {
   }
   get hasKey(): boolean { return !!this.o.apiKey; }
   get budget(): Budget { return this.o.budget; }
+  get remote(): boolean { return this.o.remote === true; }
 
   /** cost = units this call is expected to bill; refusals bill 0 and are not counted. */
   async get(path: string, query: Record<string, string | number | undefined>, cost: number): Promise<Result> {
@@ -79,7 +82,7 @@ export class FlipziClient {
       Accept: 'application/json',
       'User-Agent': `flipzi-mcp/${VERSION}`,
     };
-    if (this.o.tagClient !== false) headers['X-Flipzi-Client'] = `mcp/${VERSION}`;
+    if (this.o.tagClient !== false) headers['X-Flipzi-Client'] = `${this.remote ? 'mcp-remote' : 'mcp'}/${VERSION}`;
     if (payload !== undefined) headers['Content-Type'] = 'application/json';
     let res: Response;
     try {

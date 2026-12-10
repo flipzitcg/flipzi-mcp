@@ -43,6 +43,7 @@ test('every tool maps to the documented route and params', async () => {
     ['flipzi_get_sold_comps', { card_id: ID, language: 'de', finish: 'reverse_holo', condition: 'nm' }, `/v1/cards/${ID}/sold?language=DE&finish=reverse_holo&condition=nm`],
     ['flipzi_get_marketplace_comps', { card_id: ID, marketplace: 'ebay_de', grade: 'PSA_10' }, `/v1/cards/${ID}/marketplaces?grade=PSA_10&marketplace=ebay_de`],
     ['flipzi_get_sales', { card_id: ID, marketplace: 'ebay_uk', period: '30d', condition: 'lp' }, `/v1/cards/${ID}/sales?marketplace=ebay_uk&period=30d&condition=lp&page_size=20`],
+    ['flipzi_get_sales', { card_id: ID, best_offer: 'exclude' }, `/v1/cards/${ID}/sales?best_offer=exclude&page_size=20`],
     ['flipzi_search_cards', { game: 'pokemon', set_code: 'OBF', number: '125' }, '/v1/cards/search?game=pokemon&set_code=OBF&number=125&page_size=10'],
     ['flipzi_search_cards', { game: 'pokemon-jp', number: '001' }, '/v1/cards/search?game=pokemon-jp&number=001&page_size=10'],
     ['flipzi_lookup_card', { pokemontcg_id: 'sv3-125' }, '/v1/cards/lookup?pokemontcg_id=sv3-125'],

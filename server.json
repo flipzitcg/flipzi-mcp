@@ -2,16 +2,49 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.flipzi/flipzi-mcp",
   "description": "TCG prices: Cardmarket asks by grade and language, eBay sold comps by marketplace. Bring your key.",
-  "repository": { "url": "https://github.com/flipzitcg/flipzi-mcp", "source": "github" },
-  "version": "0.3.0",
+  "repository": {
+    "url": "https://github.com/flipzitcg/flipzi-mcp",
+    "source": "github"
+  },
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@flipzitcg/mcp",
-      "version": "0.3.0",
-      "transport": { "type": "stdio" },
+      "version": "0.5.0",
+      "transport": {
+        "type": "stdio"
+      },
       "environmentVariables": [
-        { "name": "FLIPZI_API_KEY", "description": "Flipzi Data API key (free plan available at flipzi.io/account)", "isRequired": true, "format": "string", "isSecret": true }
+        {
+          "name": "FLIPZI_API_KEY",
+          "description": "Flipzi Data API key (free plan available at flipzi.io/account)",
+          "isRequired": true,
+          "format": "string",
+          "isSecret": true
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.flipzi.io/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Your Flipzi Data API key as a Bearer token (free plan at flipzi.io/account)",
+          "isRequired": true,
+          "isSecret": true,
+          "value": "Bearer {api_key}",
+          "variables": {
+            "api_key": {
+              "description": "Flipzi Data API key, starts with fz_live_",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
       ]
     }
   ]

@@ -2,7 +2,9 @@
 
 Ask Claude, Cursor or any MCP client about trading card prices: search cards and sealed products (booster boxes, Elite Trainer Boxes, tins), get current prices, sold comps, price history, market movers, games and sets. It is a thin local wrapper over the [Flipzi Data API](https://flipzi.io/api/?utm_source=npm&utm_medium=directory&utm_campaign=202610_mcp). **You bring your own Flipzi API key; the free plan needs no card.**
 
-Runs on your machine over stdio (`npx`). Nothing is hosted, and the only network traffic is your requests to `data.flipzi.io`.
+Two ways to run it, with the same 18 tools:
+- **Hosted:** connect your AI tool to `https://mcp.flipzi.io/mcp` and send your key as `Authorization: Bearer fz_live_...`. Nothing to install.
+- **Local:** runs on your machine over stdio (`npx`). The only network traffic is your requests to `data.flipzi.io`.
 
 Source: <https://github.com/flipzitcg/flipzi-mcp>. Public mirror; please report problems as GitHub issues rather than pull requests.
 
@@ -16,7 +18,30 @@ Compare Cardmarket asking prices by condition and language or retrieve completed
 
 ## 2. Add it to your AI tool
 
-Requires Node.js 18+. Replace `fz_live_...` with your key.
+Replace `fz_live_...` with your key.
+
+### Hosted (no install)
+
+**Claude Code**
+```bash
+claude mcp add --transport http flipzi https://mcp.flipzi.io/mcp --header "Authorization: Bearer fz_live_..."
+```
+
+**Cursor** — `~/.cursor/mcp.json`:
+```json
+{
+  "mcpServers": {
+    "flipzi": {
+      "url": "https://mcp.flipzi.io/mcp",
+      "headers": { "Authorization": "Bearer fz_live_..." }
+    }
+  }
+}
+```
+
+**Any other client** that speaks Streamable HTTP: URL `https://mcp.flipzi.io/mcp`, header `Authorization: Bearer <key>` (or `X-API-Key: <key>`). Clients that only offer OAuth for remote servers (for example claude.ai custom connectors) can't send a key header yet; use the local server there.
+
+### Local (Node.js 18+)
 
 **Claude Code**
 ```bash
@@ -68,14 +93,16 @@ Then ask: *"What's an Umbreon VMAX worth right now?"* or call `flipzi_account` t
 
 Requirements are read from the API's own contract (`openapi.yaml`, version in `src/plans.generated.ts`), not guessed. Plans and prices: <https://flipzi.io/api/pricing/?utm_source=npm&utm_medium=directory&utm_campaign=202610_mcp>. **Every tool is always listed.** When your plan does not include one, the tool says so, names the plan that does, links the upgrade, and the refusal costs 0 units.
 
+
 ## Allowance and limits
 
 - One unit per call (movers 5; bulk prices 1 per distinct id). The API counts per account per UTC month; `flipzi_account` shows what is left.
 - The free plan allows **5 requests per minute**. A short wait (≤10 s) is retried once automatically; longer waits are reported.
-- **Session budget:** this server stops itself after `FLIPZI_MCP_MAX_UNITS` units per run (default 150) so an agent loop cannot burn your month. A bulk call is counted by its ids before it is sent, so one bigger than what is left of the budget is refused locally. Set `0` for unlimited. Restart the server to reset it.
+- **Session budget (local only):** this server stops itself after `FLIPZI_MCP_MAX_UNITS` units per run (default 150) so an agent loop cannot burn your month. A bulk call is counted by its ids before it is sent, so one bigger than what is left of the budget is refused locally. Set `0` for unlimited. Restart the server to reset it.
 - Output is capped at about 20 KB per call; search returns 10 cards by default.
+- **Hosted:** there is no session budget, because requests share no state; your plan's monthly allowance and per-minute limit apply as usual. `mcp.flipzi.io` also limits each key to 60 MCP requests a minute as a guard.
 
-## Settings (environment variables)
+## Settings (environment variables, local server)
 
 | Variable | Default | |
 |---|---|---|
@@ -84,16 +111,20 @@ Requirements are read from the API's own contract (`openapi.yaml`, version in `s
 | `FLIPZI_MCP_NO_CLIENT_TAG` | unset | `1` stops sending the client header below |
 | `FLIPZI_API_BASE` | `https://data.flipzi.io` | For testing only |
 
+Self-hosting the HTTP transport: `npx -y @flipzitcg/mcp --http` listens on `FLIPZI_MCP_HOST:FLIPZI_MCP_PORT` (default `127.0.0.1:8787`) with `POST /mcp` and `GET /healthz`. It is stateless: each request uses the key in its own `Authorization` or `X-API-Key` header, and the server holds none.
+
 ## What is sent, and what Flipzi learns (no hidden telemetry)
 
 - Your requests go to `data.flipzi.io` with your key, exactly as any API client would. **There is no other network call**, no analytics service, no update check, and no remote control.
-- Each request carries `User-Agent: flipzi-mcp/<version>` and `X-Flipzi-Client: mcp/<version>`. Flipzi records only that the call came from the MCP server (the value `mcp`), so it can count MCP usage and see which plan-locked tools people try. Opt out with `FLIPZI_MCP_NO_CLIENT_TAG=1`; everything works the same.
+- Each request carries `User-Agent: flipzi-mcp/<version>` and `X-Flipzi-Client: mcp/<version>` (`mcp-remote/<version>` from the hosted server). Flipzi records only that the call came from the MCP server, so it can count MCP usage and see which plan-locked tools people try. Opt out of the local tag with `FLIPZI_MCP_NO_CLIENT_TAG=1`; everything works the same.
+- **Hosted:** `mcp.flipzi.io` passes your key to `data.flipzi.io` for that one request and then drops it. It does not store the key, and its logs hold method, path, status and timing only. Tool arguments reach Flipzi exactly as they would through the API.
 - Links this server prints (signup, keys, upgrade) include `utm_source=mcp` so Flipzi can tell that an account started from here. They are plain query parameters you can delete.
 - Prompts, conversations and card queries are not sent anywhere except as the API parameters of the call you asked for.
 
 ## Troubleshooting
 
 - *"FLIPZI_API_KEY is not set"* — the key is missing from the `env` of your client config; restart the client after editing.
+- *"No Flipzi API key was sent"* (hosted) — your client is not sending the `Authorization: Bearer` header; check the `headers` block and reconnect.
 - *Tools don't appear in Claude Desktop* — fully quit and reopen; check `~/Library/Logs/Claude/mcp-server-flipzi.log` (macOS) or `%APPDATA%\Claude\logs` (Windows). On Windows, if `npx` fails, install npm globally (`npm install -g npm`).
 - *"Not on your plan"* — expected; see the table. Run `flipzi_account`.
 - Quote the `request_id` in any error when contacting support. See [SUPPORT.md](SUPPORT.md).

@@ -32,7 +32,7 @@ function ok(data: any, meta: Meta, client: FlipziClient): ToolOut {
   return { text: text + note + '\n' + JSON.stringify({ _flipzi: footer }) };
 }
 
-export function fail(e: ApiError, tool: string): ToolOut {
+export function fail(e: ApiError, tool: string, remote = false): ToolOut {
   const d = e.details ?? {};
   const rid = e.requestId ? ` (request_id ${e.requestId})` : '';
   const up = (url: string) => tag(url, tool);
@@ -58,7 +58,7 @@ export function fail(e: ApiError, tool: string): ToolOut {
         (d.upgrade_url ? ` Higher limits: ${up(d.upgrade_url)}` : '');
       break;
     case 'API_KEY_INVALID':
-      msg = `The API key was rejected${rid}. Check FLIPZI_API_KEY (it starts with fz_live_), or create a key: ${keysUrl(tool)}`;
+      msg = `The API key was rejected${rid}. Check ${remote ? 'the Authorization: Bearer header your client sends' : 'FLIPZI_API_KEY'} (it starts with fz_live_), or create a key: ${keysUrl(tool)}`;
       break;
     case 'API_KEY_REQUIRED':
       msg = `No API key was accepted. Create a free account and key: ${signupUrl(tool)}`;
@@ -111,13 +111,15 @@ export function buildTools(client: FlipziClient): ToolDef[] {
     if (!client.hasKey) {
       return {
         isError: true,
-        text: 'FLIPZI_API_KEY is not set. Flipzi is bring-your-own-key; the free plan needs no card.\n' +
+        text: (client.remote ? 'No Flipzi API key was sent.' : 'FLIPZI_API_KEY is not set.') + ' Flipzi is bring-your-own-key; the free plan needs no card.\n' +
           `1. Create a free account: ${signupUrl(name)}\n2. Create a key: ${keysUrl(name)}\n` +
-          '3. Put it in this server\'s env as FLIPZI_API_KEY and restart your AI tool.',
+          (client.remote
+            ? '3. Add the header "Authorization: Bearer <your key>" to this server\'s connection in your AI tool and reconnect.'
+            : '3. Put it in this server\'s env as FLIPZI_API_KEY and restart your AI tool.'),
       };
     }
     const r: Result = post ? await client.post(path, post.body, post.units) : await client.get(path, query, unitsOf(op));
-    return r.ok ? ok(map(r.data), r.meta, client) : fail(r.error, name);
+    return r.ok ? ok(map(r.data), r.meta, client) : fail(r.error, name, client.remote);
   };
   const T = (name: string, op: string, title: string, what: string, shape: z.ZodRawShape,
     build: (a: any) => { path: string; query: Record<string, any>; map?: (d: any) => any; error?: string }): ToolDef => ({
@@ -149,7 +151,7 @@ export function buildTools(client: FlipziClient): ToolDef[] {
       async run() {
         if (!client.hasKey) return call('flipzi_account', 'getUsage', '/v1/meta/usage', {});
         const r = await client.get('/v1/meta/usage', {}, 0);
-        if (!r.ok) return fail(r.error, 'flipzi_account');
+        if (!r.ok) return fail(r.error, 'flipzi_account', client.remote);
         const u = r.data;
         const tool = (n: string, op: string) => ({ tool: n, needs: OPS[op].min_plan === 'sandbox' ? 'free' : OPS[op].min_plan, available: unlocked(op, u.plan) });
         const ranked = rank(u.plan) >= 0;
@@ -157,7 +159,7 @@ export function buildTools(client: FlipziClient): ToolDef[] {
           text: JSON.stringify({
             plan: u.plan, units_used: u.used, units_limit: u.limit, units_remaining: u.remaining,
             resets_in_days: u.resets_in_s ? Math.round(u.resets_in_s / 86400) : undefined,
-            mcp_session_units: `${client.budget.used}/${client.budget.max || 'unlimited'}`,
+            mcp_session_units: client.remote ? undefined : `${client.budget.used}/${client.budget.max || 'unlimited'}`,
             tools: [
               tool('flipzi_search_cards', 'searchCards'), tool('flipzi_get_card', 'getCard'), tool('flipzi_get_price', 'getCardPrice'),
               tool('flipzi_list_games', 'listGames'), tool('flipzi_list_sets', 'listSets'), tool('flipzi_list_set_cards', 'listSetCards'),
@@ -167,6 +169,7 @@ export function buildTools(client: FlipziClient): ToolDef[] {
               tool('flipzi_lookup_card', 'lookupCard'), tool('flipzi_get_prices_bulk', 'bulkCardPrices'),
               tool('flipzi_get_marketplace_comps', 'getCardMarketplaces'), tool('flipzi_get_sales', 'getCardSales'),
             ],
+            ...(rank(u.plan) === 0 ? { free_key_note: 'A free key made on flipzi.io/account can also call the Pro tools within its monthly allowance and the Ultra tools a few times a month, even where available is false. Free keys from a marketplace listing cannot.' } : {}),
             ...(ranked && rank(u.plan) < rank('ultra') ? { upgrade: tag('https://flipzi.io/account/billing?product=data', 'flipzi_account'), pricing: pricingUrl('flipzi_account') } : {}),
           }),
         };
@@ -220,7 +223,7 @@ export function buildTools(client: FlipziClient): ToolDef[] {
     }),
     withCard('flipzi_get_card', 'getCard', 'Card details', 'Card metadata and variants (no prices).', {},
       (a) => ({ path: cardPath(a), query: {} })),
-    withCard('flipzi_get_price', 'getCardPrice', 'Current price', 'Current price for a card, with the market it came from and a confidence rating. Raw (ungraded) by default; graded values need the Pro plan.', {
+    withCard('flipzi_get_price', 'getCardPrice', 'Current price', 'Current price for a card, with the market it came from and a confidence rating. Raw (ungraded) by default; graded values need the Pro plan. observation_count (Ultra) counts the markets quoting that grade, not sales.', {
       currency, grade: z.string().optional().describe('e.g. RAW (default) or PSA_10 (Pro+).'),
     }, (a) => ({ path: cardPath(a, '/price'), query: { currency: a.currency, grade: a.grade } })),
     withCard('flipzi_get_sold_comps', 'getCardSold', 'Sold comparisons', 'What buyers actually paid on eBay for a card: blended sold comps, or for language DE, ES and IT one pool of that language\'s sales on every eBay site (valuation_type pooled_comps). Filter by seller-stated condition and by finish (reverse holo, 1st edition) to compare like with like. For one eBay site use flipzi_get_marketplace_comps; for the individual sales, flipzi_get_sales.', {
@@ -231,15 +234,16 @@ export function buildTools(client: FlipziClient): ToolDef[] {
       currency, grade: GRADE, language: soldLanguage('Default: every language.'), marketplace, finish, condition,
     }, (a) => ({ path: cardPath(a, '/marketplaces'), query: { currency: a.currency, grade: a.grade, language: upper(a.language), marketplace: a.marketplace, finish: a.finish, condition: a.condition } })),
     withCard('flipzi_get_sales', 'getCardSales', 'Individual eBay sales',
-      'The completed eBay sales behind the sold comps, one row per sale, newest first: date, site, price as paid (`native`) and converted, grade, seller-stated condition, title, best_offer_accepted (then the buyer may have paid less than shown). Use it to judge a thin sample. Only sellers based in the site\'s own country are listed.', {
+      'The completed eBay sales behind the sold comps, one row per sale, newest first: date, site, price as paid (`native`) and converted, grade, seller-stated condition, title, best_offer_accepted and price_confirmed (false: a best offer at the listed price, the buyer may have paid less). Use it to judge a thin sample. Only sellers based in the site\'s own country are listed.', {
       currency, grade: GRADE, language: soldLanguage('Default: every language.'), marketplace,
       period: z.enum(['7d', '30d', '90d', '6m', '1y', 'all']).optional().describe('How far back, within your plan\'s history depth. Default 90d.'),
       finish, condition,
+      best_offer: z.enum(['include', 'exclude', 'only']).optional().describe('Best-offer sales carry the accepted amount on ebay_us, ebay_uk and ebay_de where eBay has it (price_confirmed true), else the listed price. exclude lists only confirmed prices, only the best-offer sales still at the listed price. Default include.'),
       page: z.number().int().min(1).optional(), page_size: z.number().int().min(1).max(50).optional().describe('Default 20.'),
-    }, (a) => ({ path: cardPath(a, '/sales'), query: { currency: a.currency, grade: a.grade, language: upper(a.language), marketplace: a.marketplace, period: a.period, finish: a.finish, condition: a.condition, page: a.page, page_size: a.page_size ?? 20 } })),
+    }, (a) => ({ path: cardPath(a, '/sales'), query: { currency: a.currency, grade: a.grade, language: upper(a.language), marketplace: a.marketplace, period: a.period, finish: a.finish, condition: a.condition, best_offer: a.best_offer, page: a.page, page_size: a.page_size ?? 20 } })),
     withCard('flipzi_get_cardmarket_conditions', 'getCardCardmarketConditions', 'Cardmarket prices by condition',
       'What Cardmarket sellers ask for a card per language, finish and Cardmarket grade (MT Mint, NM, EX Excellent, GD Good, LP Light Played, PL Played, PO Poor): the cheapest visible offer and the median of the visible offers, in EUR, with the date the page was read. `coverage` says whether there is data: covered, no_offers, stale (older than 60 days, no figure) or not_covered (Pokemon EN/JP and One Piece singles from EUR 2 are covered, and German, Spanish and Italian copies of English Pokemon cards from EUR 5 Near Mint). `daily_lowest_near_mint` adds the cheapest Near Mint copy in German, Spanish and Italian from Cardmarket\'s daily figures. Cardmarket grades are not eBay conditions; `us_grade` is only a rough hint. Asking prices, not sales: use flipzi_get_sold_comps for what sold.', {
-      language: z.enum(['en', 'ja', 'de', 'es', 'it']).optional().describe('Only this Cardmarket language. Default: every language the card has.'),
+      language: z.enum(['en', 'ja', 'de', 'es', 'it', 'fr']).optional().describe('Only this Cardmarket language. Default: every language the card has.'),
       seller_country: z.string().optional().describe('Only offers from sellers in these countries: ISO codes, comma-separated (e.g. "DE" or "DE,AT"), or "eu" for the 27 EU states. The answer then lists seller_country and per-language offers_matched. Default: sellers anywhere.'),
     }, (a) => ({ path: cardPath(a, '/cardmarket'), query: { language: a.language, seller_country: a.seller_country } })),
     withCard('flipzi_get_history', 'getCardHistory', 'Price history', 'Daily price history and summary. Depth depends on plan (Basic 30 days, Pro and above all).', {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 (2026-12-10)
+- **Hosted endpoint.** `https://mcp.flipzi.io/mcp` serves the same tools over Streamable HTTP, so you connect with a URL and your key instead of installing anything. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`). It is used for that request only, never stored or logged.
+- `flipzi-mcp --http` runs the same transport yourself (`FLIPZI_MCP_HOST`, `FLIPZI_MCP_PORT`; `GET /healthz`). Stateless JSON responses, no sessions.
+- Hosted calls are tagged `X-Flipzi-Client: mcp-remote/<version>`; stdio keeps `mcp/<version>`.
+- Plan requirements regenerated from Data API `openapi.yaml` 1.34.0.
+
+## 0.4.0 (2026-12-03)
+- **Free keys.** Tool descriptions no longer say a paid plan is the only way in: a free key made on flipzi.io/account can call the Pro tools within its monthly allowance and the Ultra tools a few times a month. `flipzi_account` says so in `free_key_note` for a free plan.
+- **`flipzi_get_price`**: `observation_count` is described as the number of markets quoting the grade, not a number of sales. Graded prices now come from eBay sales first (Data API 1.31.0).
+- **`flipzi_get_cardmarket_conditions`**: French (`fr`, Data API 1.27.0).
+- **`flipzi_get_sales`**: `best_offer` (`include`, `exclude`, `only`, Data API 1.29.0). `exclude` lists only confirmed prices (best-offer sales with their accepted amount included, Data API 1.30.0), `only` the best-offer sales still at the listed price.
+- `examples/agent-demos`: four runnable agent demonstrations with prompts, captures, tests and an MCP gap list (not part of the npm package).
+
 ## 0.3.0
 - **Search by the codes printed on a card.** `flipzi_search_cards` no longer requires `q`: give `set_code` (with `game`) and/or `number`, as the Data API allows. It refuses locally, at 0 units, when none of `q`, `set_code` or `number` is given, or `set_code` comes without `game`. Search rows now keep `printings_count`, `base_card_id` and `finishes`, so an agent can see that other printings exist.
 - **`flipzi_get_sold_comps`**: `condition` (`nm`, `lp`, `mp`, `hp`, `dmg`; seller-stated, Pro and above) and `finish` (`standard`, `reverse_holo`, `first_edition`). `language` is documented with its values and sent upper-case.

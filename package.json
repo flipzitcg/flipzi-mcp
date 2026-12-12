@@ -1,6 +1,6 @@
 {
   "name": "@flipzitcg/mcp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Query the Flipzi Data API from Claude or Cursor for Cardmarket asking prices by condition and language, eBay completed sales by marketplace, and trading-card price history.",
   "type": "module",
   "license": "MIT",

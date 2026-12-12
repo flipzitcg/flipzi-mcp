@@ -1,6 +1,6 @@
 import { Budget } from './budget.js';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 
 export interface ApiError {
   status: number;
@@ -27,6 +27,17 @@ export interface ClientOptions {
 
 const MAX_AUTO_WAIT_S = 10;
 
+/** A form upload; rebuilt as FormData on every attempt, since a sent body cannot be reused. */
+class Upload {
+  constructor(readonly fields: Record<string, string>, readonly file: { field: string; name: string; text: string }) {}
+  form(): FormData {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(this.fields)) f.set(k, v);
+    f.set(this.file.field, new Blob([this.file.text], { type: 'text/csv' }), this.file.name);
+    return f;
+  }
+}
+
 export class FlipziClient {
   private base: string;
   private f: typeof fetch;
@@ -48,6 +59,11 @@ export class FlipziClient {
   /** JSON POST (the bulk routes). Same budget, retry and error handling as get(). */
   async post(path: string, body: unknown, cost: number): Promise<Result> {
     return this.send('POST', path, {}, body, cost);
+  }
+
+  /** multipart/form-data POST (a CSV upload). Same budget, retry and error handling as get(). */
+  async postForm(path: string, fields: Record<string, string>, file: { field: string; name: string; text: string }, cost: number): Promise<Result> {
+    return this.send('POST', path, {}, new Upload(fields, file), cost);
   }
 
   private async send(method: 'GET' | 'POST', path: string, query: Record<string, string | number | undefined>, body: unknown, cost: number): Promise<Result> {
@@ -83,12 +99,14 @@ export class FlipziClient {
       'User-Agent': `flipzi-mcp/${VERSION}`,
     };
     if (this.o.tagClient !== false) headers['X-Flipzi-Client'] = `${this.remote ? 'mcp-remote' : 'mcp'}/${VERSION}`;
-    if (payload !== undefined) headers['Content-Type'] = 'application/json';
+    // A form sets its own Content-Type (with the multipart boundary); JSON is labelled here.
+    const isForm = payload instanceof Upload;
+    if (payload !== undefined && !isForm) headers['Content-Type'] = 'application/json';
     let res: Response;
     try {
       res = await this.f(url, {
         method, headers, signal: AbortSignal.timeout(this.o.timeoutMs ?? 20000),
-        ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+        ...(payload !== undefined ? { body: isForm ? (payload as Upload).form() : JSON.stringify(payload) } : {}),
       });
     } catch (e: any) {
       return { ok: false, error: { status: 0, code: 'NETWORK_ERROR', message: `Could not reach the Flipzi API: ${e?.name === 'TimeoutError' ? 'timed out' : e?.message ?? e}`, details: {} } };

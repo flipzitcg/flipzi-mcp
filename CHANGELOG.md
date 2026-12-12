@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 (2026-12-12)
+Nine new tools for the Data API 1.34.0 features, on the hosted endpoint and the local server alike (27 tools):
+- **`flipzi_get_value`** (Pro, paid only, 1 unit): Flipzi Value, one blended value per card, grade and condition, with its band, confidence and inputs.
+- **`flipzi_get_regions`** (Ultra, paid only, 2 units): a card's price per region (EU, US, UK, CA, AU; JP for Japanese cards) in local currency, EUR and USD.
+- **`flipzi_get_price_gaps`** (Ultra, paid only, 5 units): the biggest price gaps between two regions across a game, optionally net of a selling fee and shipping.
+- **`flipzi_get_grading_value`** (Ultra, paid only, 3 units): expected value once graded, the cost and the profit against selling raw, per grading company.
+- **`flipzi_get_supply`** (Ultra, 2 units): Cardmarket offers and copies per language and grade, seller types and countries.
+- **`flipzi_list_indices`**, **`flipzi_get_index`** (free, 1 unit): the Flipzi Index family, one index's basket, or its daily history.
+- **`flipzi_match_titles`** (Pro, paid only, 1 unit per title): eBay-style listing titles matched to cards.
+- **`flipzi_value_collection`** (Pro, paid only, 1 unit per 10 rows): value a collection from a CSV export or a list of cards. A CSV is uploaded as multipart.
+- Titles and collection rows count against the local per-run budget before the request is sent, like bulk ids.
+- Tool descriptions and `flipzi_account` say which tools a free key cannot sample (paid only), instead of implying every Pro tool works on one.
+- `flipzi_get_liquidity` is built but not offered until the Data API switches the liquidity score on.
+- Plan requirements regenerated from Data API `openapi.yaml` 1.34.0.
+
 ## 0.5.0 (2026-12-10)
 - **Hosted endpoint.** `https://mcp.flipzi.io/mcp` serves the same tools over Streamable HTTP, so you connect with a URL and your key instead of installing anything. Send the key as `Authorization: Bearer <key>` (or `X-API-Key`). It is used for that request only, never stored or logged.
 - `flipzi-mcp --http` runs the same transport yourself (`FLIPZI_MCP_HOST`, `FLIPZI_MCP_PORT`; `GET /healthz`). Stateless JSON responses, no sessions.

@@ -103,10 +103,21 @@ export const distinctIds = (ids: unknown[]): string[] => {
   return [...seen.values()];
 };
 
+/** Tools built but not offered yet: their Data API feature is switched off. Remove a name when it ships. */
+export const HELD_TOOLS = ['flipzi_get_liquidity'];
+
+/** Rows of a CSV export as the API counts them: non-empty lines after the header (an Excel `sep=` line is skipped). */
+export const collectionRows = (csv: string): number => {
+  const lines = csv.split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (lines.length && /^sep=.$/i.test(lines[0].trim())) lines.shift();
+  return Math.max(0, lines.length - 1);
+};
+
 export function buildTools(client: FlipziClient): ToolDef[] {
   const call = async (
     name: string, op: string, path: string, query: Record<string, any>,
-    map: (d: any) => any = (d) => d, post?: { body: unknown; units: number },
+    map: (d: any) => any = (d) => d,
+    post?: { body: unknown; units: number; form?: { fields: Record<string, string>; file: { field: string; name: string; text: string } } },
   ): Promise<ToolOut> => {
     if (!client.hasKey) {
       return {
@@ -118,7 +129,8 @@ export function buildTools(client: FlipziClient): ToolDef[] {
             : '3. Put it in this server\'s env as FLIPZI_API_KEY and restart your AI tool.'),
       };
     }
-    const r: Result = post ? await client.post(path, post.body, post.units) : await client.get(path, query, unitsOf(op));
+    const r: Result = post?.form ? await client.postForm(path, post.form.fields, post.form.file, post.units)
+      : post ? await client.post(path, post.body, post.units) : await client.get(path, query, unitsOf(op));
     return r.ok ? ok(map(r.data), r.meta, client) : fail(r.error, name, client.remote);
   };
   const T = (name: string, op: string, title: string, what: string, shape: z.ZodRawShape,
@@ -168,8 +180,12 @@ export function buildTools(client: FlipziClient): ToolDef[] {
               tool('flipzi_get_box_value', 'getSealedComparisons'), tool('flipzi_get_cardmarket_conditions', 'getCardCardmarketConditions'),
               tool('flipzi_lookup_card', 'lookupCard'), tool('flipzi_get_prices_bulk', 'bulkCardPrices'),
               tool('flipzi_get_marketplace_comps', 'getCardMarketplaces'), tool('flipzi_get_sales', 'getCardSales'),
+              tool('flipzi_get_value', 'getCardValue'), tool('flipzi_get_regions', 'getCardRegions'), tool('flipzi_get_price_gaps', 'getMarketGaps'),
+              tool('flipzi_get_grading_value', 'getCardGradingValue'), tool('flipzi_get_supply', 'getCardSupply'),
+              tool('flipzi_list_indices', 'listIndices'), tool('flipzi_get_index', 'getIndex'),
+              tool('flipzi_match_titles', 'parseTitles'), tool('flipzi_value_collection', 'valueCollection'),
             ],
-            ...(rank(u.plan) === 0 ? { free_key_note: 'A free key made on flipzi.io/account can also call the Pro tools within its monthly allowance and the Ultra tools a few times a month, even where available is false. Free keys from a marketplace listing cannot.' } : {}),
+            ...(rank(u.plan) === 0 ? { free_key_note: 'A free key made on flipzi.io/account can also call most Pro tools within its monthly allowance and some Ultra tools a few times a month, even where available is false. Value, regions, price gaps, grading value, title matching and collection valuation are paid only. Free keys from a marketplace listing cannot.' } : {}),
             ...(ranked && rank(u.plan) < rank('ultra') ? { upgrade: tag('https://flipzi.io/account/billing?product=data', 'flipzi_account'), pricing: pricingUrl('flipzi_account') } : {}),
           }),
         };
@@ -278,6 +294,69 @@ export function buildTools(client: FlipziClient): ToolDef[] {
     }, (a) => a.set
       ? { path: `/v1/sealed/comparisons/${encodeURIComponent(a.set)}`, query: { history_days: a.history_days } }
       : { path: '/v1/sealed/comparisons', query: { game: 'pokemon' } }),
+    // ---- Data API 1.34.0 -----------------------------------------------------------------------
+    withCard('flipzi_get_value', 'getCardValue', 'Flipzi Value',
+      'One blended value for a card, grade and condition: eBay sales on eight sites, auction results and TCGplayer\'s sales-based price weighted above asking prices, with an 80% low/high band, a 0-100 confidence and every input with its weight. value is null when the evidence is thin, and reason says why (no_evidence, insufficient_weight, low_confidence, below_serving_gate, stale). An estimate, not a sale price; methodology at flipzi.io/api/flipzi-value/.', {
+      currency, grade: GRADE,
+      condition: z.enum(['nm', 'lp', 'mp', 'hp', 'dmg']).optional().describe('RAW only. Default nm.'),
+    }, (a) => ({ path: cardPath(a, '/value'), query: { currency: a.currency, grade: a.grade, condition: a.condition } })),
+    withCard('flipzi_get_regions', 'getCardRegions', 'Price per region',
+      'A card\'s price in each region where it trades: EU (Cardmarket, eBay DE/FR/IT/ES), US (TCGplayer, eBay US), UK, CA, AU (their eBay sites) and JP (Japanese cards only: Cardmarket\'s Japanese listings and TCGplayer\'s Japanese category). Each region has its value in local currency (minor units; whole yen for JPY), EUR and USD, basis (sold, aggregate or asking), evidence_count, as_of and gap_pct above the cheapest region. Built from the Flipzi Value inputs; empty regions with a reason when the card has no served Value. Near Mint only.', {
+      grade: GRADE,
+    }, (a) => ({ path: cardPath(a, '/regions'), query: { grade: a.grade } })),
+    T('flipzi_get_price_gaps', 'getMarketGaps', 'Biggest price gaps between regions',
+      'Cards of one game that cost noticeably more in one region than another, biggest gap first: buy region, sell region, both prices with basis and evidence_count, gap_pct/gap_cents and, with sell_fee_pct and ship_cents, the net gap after them. Floors: buy price 300 EUR cents and a 5% gap; gaps above 300% are left out as mismatches. Prefer min_evidence 3 or more and check basis before trusting a gap. Rebuilt once a day. Costs 5 units per page: use sparingly.', {
+      game: z.string().describe('Game id, e.g. "pokemon".'),
+      buy_region: z.enum(['EU', 'US', 'UK', 'CA', 'AU', 'JP']).optional().describe('JP only for pokemon-jp and onepiece-jp.'),
+      sell_region: z.enum(['EU', 'US', 'UK', 'CA', 'AU', 'JP']).optional().describe('Must differ from buy_region.'),
+      min_gap_pct: z.number().min(5).optional().describe('From 5 (default). Compared with the net gap when costs are set.'),
+      min_value_cents: z.number().int().min(300).optional().describe('Buy price in EUR cents, from 300 (default).'),
+      min_evidence: z.number().int().min(1).optional().describe('Both sides at least this evidence_count. Default 1.'),
+      sell_fee_pct: z.number().min(0).max(50).optional().describe('Selling fee on the sell side, percent. Default 0.'),
+      ship_cents: z.number().int().min(0).max(100000).optional().describe('Shipping to the sell region, in cents of currency. Default 0.'),
+      sort: z.enum(['gap_pct', 'gap_cents', 'buy_value', 'evidence']).optional().describe('Descending. Default gap_pct.'),
+      currency, limit: z.number().int().min(1).max(100).optional().describe('Default 10.'),
+      cursor: z.string().optional().describe('next_cursor from the previous page of the same query.'),
+    }, (a) => ({ path: '/v1/market/gaps', query: {
+      game: a.game, buy_region: a.buy_region, sell_region: a.sell_region, min_gap_pct: a.min_gap_pct, min_value_cents: a.min_value_cents,
+      min_evidence: a.min_evidence, sell_fee_pct: a.sell_fee_pct, ship_cents: a.ship_cents, sort: a.sort, currency: a.currency,
+      limit: a.limit ?? 10, cursor: a.cursor,
+    } })),
+    withCard('flipzi_get_grading_value', 'getCardGradingValue', 'Is it worth grading?',
+      'Per grading company: the expected sale value once graded, the grading cost and the expected profit against selling the card raw, with every grade\'s price and profit, the break-even grade and a 0-100 confidence. Pass assumed_grade (the grade you expect, 1-10 in half points) for an expected value and profit. A decision aid built from published prices, not advice: the real grade, sale price and charges will differ.', {
+      currency,
+      assumed_grade: z.string().optional().describe('e.g. "9" or "9.5". Without it: each grade\'s profit only.'),
+      declared_value: z.number().int().min(1).optional().describe('Declared value in cents of currency. Default the expected sale value.'),
+      shipping: z.number().int().min(0).max(100000).optional().describe('Shipping per card, both ways, in cents. Default 2000.'),
+      insurance_pct: z.number().min(0).max(10).optional().describe('Percent of the declared value. Default 1.'),
+      selling_fee_pct: z.number().min(0).max(50).optional().describe('Marketplace fee on both the graded and the raw sale. Default 0.'),
+    }, (a) => ({ path: cardPath(a, '/grading-value'), query: {
+      currency: a.currency, assumed_grade: a.assumed_grade, declared_value: a.declared_value, shipping: a.shipping,
+      insurance_pct: a.insurance_pct, selling_fee_pct: a.selling_fee_pct,
+    } })),
+    withCard('flipzi_get_supply', 'getCardSupply', 'Cardmarket supply',
+      'How much of a card is on offer on Cardmarket, per language and per finish and Cardmarket grade (MT to PO): offers and copies, cheapest and median ask, seller types and the countries most offers ship from, with Cardmarket\'s available_items and when the page was read. Counts cover the visible offers only (page_capped true: there are more, all dearer), count offers not sellers, and are refreshed about monthly.', {
+      language: z.enum(['en', 'ja', 'de', 'es', 'it', 'fr']).optional().describe('Only this language. Default every language.'),
+      condition: z.enum(['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO']).optional().describe('Only this Cardmarket grade.'),
+    }, (a) => ({ path: cardPath(a, '/supply'), query: { language: a.language, condition: a.condition } })),
+    T('flipzi_list_indices', 'listIndices', 'Flipzi Index list',
+      'The Flipzi Index family with each index\'s latest value and 1, 7 and 30-day change: per game (pokemon-500, onepiece-100, mtg-500, lorcana-100), flipzi-100 across games, and per set. Equal-weighted baskets of RAW singles, rebalanced monthly, every index starting at 1000. Use a slug with flipzi_get_index.', {
+      game: z.string().optional().describe('Only this game\'s indices.'),
+      kind: z.enum(['game', 'set', 'cross']).optional(),
+    }, (a) => ({ path: '/v1/indices', query: { game: a.game, kind: a.kind } })),
+    T('flipzi_get_index', 'getIndex', 'One Flipzi Index',
+      'One index: its latest value and changes, the methodology and its basket (cards with weight, rank and basis price; the first 25 unless you ask for more). With history_period, the published daily values instead (depth follows your plan, as for card history).', {
+      slug: z.string().describe('Index slug from flipzi_list_indices, e.g. "pokemon-500" or "flipzi-100".'),
+      history_period: z.enum(['7d', '30d', '90d', '6m', '1y', 'all']).optional().describe('Return the daily history for this period instead of the basket.'),
+      basket_size: z.number().int().min(0).max(500).optional().describe('How many basket cards to return. Default 25.'),
+    }, (a) => a.history_period
+      ? { path: `/v1/indices/${encodeURIComponent(a.slug)}/history`, query: { period: a.history_period } }
+      : { path: `/v1/indices/${encodeURIComponent(a.slug)}`, query: {}, map: (d: any) => {
+          const cards = d?.data?.constituents?.cards;
+          if (!Array.isArray(cards)) return d;
+          const n = a.basket_size ?? 25;
+          return { ...d, data: { ...d.data, constituents: { ...d.data.constituents, cards: cards.slice(0, n), cards_total: cards.length } } };
+        } }),
     {
       name: 'flipzi_get_prices_bulk', op: 'bulkCardPrices', title: 'Current prices for many cards',
       description: `Current prices for many cards in one call (ids per call: Basic 25, Pro 100, Ultra 500, Mega 750), same figures as flipzi_get_price. Ids may be Flipzi UUIDs or pokemontcg.io ids ("sv3-125"); unknown ids come back in not_found. ${planText('bulkCardPrices')} Cost: 1 unit per distinct id, counted against this session's unit budget before the request is sent: a batch bigger than what is left of it (FLIPZI_MCP_MAX_UNITS, default 150) is refused without a request.`,
@@ -294,6 +373,54 @@ export function buildTools(client: FlipziClient): ToolDef[] {
         return call('flipzi_get_prices_bulk', 'bulkCardPrices', '/v1/cards/bulk', {}, (d) => d, { body, units: ids.length });
       },
     },
+    {
+      name: 'flipzi_match_titles', op: 'parseTitles', title: 'Match listing titles to cards',
+      description: `Send up to 50 eBay-style listing titles and get, for each, the Flipzi card it is: the parsed game, number, set, grade, language, condition and finish, a verdict (exact, likely, ambiguous, none), the card and the top candidates. The matcher Flipzi prices sold comps with. ${planText('parseTitles')} Cost: 1 unit per title, counted against this session's unit budget before the request is sent.`,
+      shape: {
+        titles: z.array(z.string().min(1).max(300)).min(1).max(50).describe('Listing titles, answered in this order.'),
+        game: z.string().optional().describe('Game id. Default: read from each title.'),
+        marketplace: z.enum(MARKETPLACES).optional().describe('The site the titles come from. Default ebay_us.'),
+      },
+      async run(a: any) {
+        const titles = Array.isArray(a.titles) ? a.titles.filter((t: unknown) => typeof t === 'string' && t.trim() !== '') : [];
+        if (!titles.length) return { isError: true, text: 'titles is empty.' };
+        const body: Record<string, unknown> = { titles };
+        if (a.game) body.game = a.game;
+        if (a.marketplace) body.marketplace = a.marketplace;
+        return call('flipzi_match_titles', 'parseTitles', '/v1/parse-title', {}, (d) => d, { body, units: titles.length });
+      },
+    },
+    {
+      name: 'flipzi_value_collection', op: 'valueCollection', title: 'Value a collection',
+      description: `Values a collection: give either csv (the text of a CSV export from Collectr, TCGplayer, Dragon Shield, ManaBox, Shiny, PriceCharting or Flipzi's template) or items (a list of {name, set, number, condition, grade, qty}). Each row comes back matched to a Flipzi card with how sure the match is, unit and line value in EUR and USD, rows that matched nothing with the reason, and totals. Rows per call: your plan's bulk cap (Pro 100, Ultra 500, Mega 750). Nothing is stored. ${planText('valueCollection')} Cost: 1 unit per 10 rows (minimum 1), counted against this session's unit budget before the request is sent.`,
+      shape: {
+        csv: z.string().max(2_000_000).optional().describe('The CSV file\'s text, header row included.'),
+        source: z.enum(['flipzi', 'collectr', 'shiny', 'manabox', 'dragonshield', 'tcgplayer', 'pricecharting']).optional().describe('With csv: which app wrote it. Default: read from the header row.'),
+        items: z.array(z.object({
+          name: z.string().optional(), set: z.string().optional(), number: z.string().optional(),
+          condition: z.string().optional(), grade: z.string().optional(), qty: z.number().int().min(1).optional(),
+        })).min(1).optional().describe('The cards, instead of csv. Each needs a name.'),
+      },
+      async run(a: any) {
+        const hasCsv = typeof a.csv === 'string' && a.csv.trim() !== '';
+        const hasItems = Array.isArray(a.items) && a.items.length > 0;
+        if (hasCsv === hasItems) return { isError: true, text: 'Give exactly one of csv (the file text) or items (a list of cards).' };
+        const rows = hasCsv ? collectionRows(a.csv) : a.items.length;
+        if (rows < 1) return { isError: true, text: 'The CSV has a header but no rows.' };
+        const units = Math.max(1, Math.ceil(rows / 10));
+        if (hasCsv) {
+          const fields: Record<string, string> = a.source ? { source: a.source } : {};
+          return call('flipzi_value_collection', 'valueCollection', '/v1/collections/value', {}, (d) => d,
+            { body: undefined, units, form: { fields, file: { field: 'file', name: 'collection.csv', text: a.csv } } });
+        }
+        return call('flipzi_value_collection', 'valueCollection', '/v1/collections/value', {}, (d) => d, { body: { items: a.items }, units });
+      },
+    },
+    // Built, not registered until the Data API turns LIQUIDITY_ENABLED on (HELD_TOOLS).
+    withCard('flipzi_get_liquidity', 'getCardLiquidity', 'Liquidity score',
+      'How fast a card actually sells, 0-100, for one grade, with the components behind it: completed sales per 7, 30 and 90 days on eBay and at auction houses, weeks of the last 13 with a sale, visible Cardmarket supply with the days to clear it, and the ask-to-sold spread.', {
+      grade: GRADE,
+    }, (a) => ({ path: cardPath(a, '/liquidity'), query: { grade: a.grade } })),
   ];
-  return tools;
+  return tools.filter((t) => !HELD_TOOLS.includes(t.name));
 }

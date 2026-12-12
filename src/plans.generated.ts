@@ -7,6 +7,11 @@ export const OPS: Record<string, PlanReq> = {
     "feature": "bulk_analytics",
     "units": "3 per id"
   },
+  "bulkCardGradingValue": {
+    "min_plan": "ultra",
+    "feature": "grading_value",
+    "units": "3 per id (at most 100 ids)"
+  },
   "bulkCardmarketConditions": {
     "min_plan": "ultra",
     "feature": "cm_condition",
@@ -15,6 +20,11 @@ export const OPS: Record<string, PlanReq> = {
   "bulkCardPrices": {
     "min_plan": "basic",
     "feature": "bulk",
+    "units": "1 per id"
+  },
+  "bulkCardValue": {
+    "min_plan": "pro",
+    "feature": "value",
     "units": "1 per id"
   },
   "createWebhook": {
@@ -57,9 +67,19 @@ export const OPS: Record<string, PlanReq> = {
     "feature": "cm_condition",
     "units": 2
   },
+  "getCardGradingValue": {
+    "min_plan": "ultra",
+    "feature": "grading_value",
+    "units": 3
+  },
   "getCardHistory": {
     "min_plan": "basic",
     "feature": "history",
+    "units": 1
+  },
+  "getCardLiquidity": {
+    "min_plan": "pro",
+    "feature": "liquidity",
     "units": 1
   },
   "getCardMarketplaces": {
@@ -82,6 +102,11 @@ export const OPS: Record<string, PlanReq> = {
     "feature": "graded",
     "units": 1
   },
+  "getCardRegions": {
+    "min_plan": "ultra",
+    "feature": "regions",
+    "units": 2
+  },
   "getCardSales": {
     "min_plan": "ultra",
     "feature": "sold_markets",
@@ -92,10 +117,20 @@ export const OPS: Record<string, PlanReq> = {
     "feature": "sold_comps",
     "units": 1
   },
+  "getCardSupply": {
+    "min_plan": "ultra",
+    "feature": "cm_condition",
+    "units": 2
+  },
   "getCardUpdates": {
     "min_plan": "pro",
     "feature": "updates",
     "units": "1 per 25 rows (minimum 1); doubled with `include=previous`"
+  },
+  "getCardValue": {
+    "min_plan": "pro",
+    "feature": "value",
+    "units": 1
   },
   "getCrosswalk": {
     "min_plan": "ultra",
@@ -106,6 +141,21 @@ export const OPS: Record<string, PlanReq> = {
     "min_plan": "none",
     "feature": null,
     "units": 0
+  },
+  "getIndex": {
+    "min_plan": "sandbox",
+    "feature": "indices",
+    "units": 1
+  },
+  "getIndexHistory": {
+    "min_plan": "sandbox",
+    "feature": "indices",
+    "units": 1
+  },
+  "getMarketGaps": {
+    "min_plan": "ultra",
+    "feature": "regions",
+    "units": 5
   },
   "getMarketMovers": {
     "min_plan": "ultra",
@@ -142,6 +192,11 @@ export const OPS: Record<string, PlanReq> = {
     "feature": null,
     "units": 0
   },
+  "listCollectionSources": {
+    "min_plan": "pro",
+    "feature": "collection_value",
+    "units": 0
+  },
   "listExports": {
     "min_plan": "pro",
     "feature": "exports",
@@ -150,6 +205,11 @@ export const OPS: Record<string, PlanReq> = {
   "listGames": {
     "min_plan": "sandbox",
     "feature": "catalog",
+    "units": 1
+  },
+  "listIndices": {
+    "min_plan": "sandbox",
+    "feature": "indices",
     "units": 1
   },
   "listSetCards": {
@@ -177,6 +237,11 @@ export const OPS: Record<string, PlanReq> = {
     "feature": "catalog",
     "units": 1
   },
+  "parseTitles": {
+    "min_plan": "pro",
+    "feature": "parse_title",
+    "units": "1 per title"
+  },
   "rotateWebhookSecret": {
     "min_plan": "pro",
     "feature": "webhooks",
@@ -201,5 +266,10 @@ export const OPS: Record<string, PlanReq> = {
     "min_plan": "pro",
     "feature": "webhooks",
     "units": "0 (each delivered batch bills 2 per 25 events)"
+  },
+  "valueCollection": {
+    "min_plan": "pro",
+    "feature": "collection_value",
+    "units": "1 per 10 rows (minimum 1)"
   }
 };

@@ -59,7 +59,7 @@ for (const [how, headers] of [['Bearer', { Authorization: `Bearer ${KEY}` }], ['
     const { url, server } = await mcpServer(api.url, logs);
     const client = await connect(url, headers);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 18);
+    assert.equal(tools.length, 27);
     assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true && t.name.startsWith('flipzi_')));
     const r: any = await client.callTool({ name: 'flipzi_get_price', arguments: { card_id: ID } });
     assert.equal(r.isError, false);
@@ -81,7 +81,7 @@ test('HTTP: no key still lists tools, and a call explains the header without cal
   const api = await fakeApi();
   const { url, server } = await mcpServer(api.url, []);
   const client = await connect(url);
-  assert.equal((await client.listTools()).tools.length, 18);
+  assert.equal((await client.listTools()).tools.length, 27);
   const r: any = await client.callTool({ name: 'flipzi_search_cards', arguments: { q: 'umbreon' } });
   assert.equal(r.isError, true);
   assert.match(r.content[0].text, /No Flipzi API key was sent/);
@@ -144,7 +144,7 @@ test('real process: `flipzi-mcp --http` serves tools over Streamable HTTP', asyn
       child.once('exit', (c) => reject(new Error(`exited ${c}: ${out}`)));
     });
     const client = await connect(url, { Authorization: `Bearer ${KEY}` });
-    assert.equal((await client.listTools()).tools.length, 18);
+    assert.equal((await client.listTools()).tools.length, 27);
     const r: any = await client.callTool({ name: 'flipzi_get_price', arguments: { card_id: ID } });
     assert.equal(r.isError, false);
     assert.equal(api.seen.at(-1)!['x-api-key'], KEY);

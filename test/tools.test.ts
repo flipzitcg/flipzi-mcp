@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { Budget } from '../src/budget.js';
 import { FlipziClient } from '../src/client.js';
-import { buildTools } from '../src/tools.js';
+import { buildTools, collectionRows, HELD_TOOLS } from '../src/tools.js';
 import { tag } from '../src/links.js';
 
 const ID = '01a10d77-b8c4-7ddf-afdd-5f80f642f266';
@@ -59,6 +59,18 @@ test('every tool maps to the documented route and params', async () => {
     ['flipzi_get_box_value', {}, '/v1/sealed/comparisons?game=pokemon'],
     ['flipzi_get_box_value', { set: 'paldea-evolved', history_days: 30 }, '/v1/sealed/comparisons/paldea-evolved?history_days=30'],
     ['flipzi_account', {}, '/v1/meta/usage'],
+    // Data API 1.34.0
+    ['flipzi_get_value', { card_id: ID, grade: 'PSA_10', currency: 'usd' }, `/v1/cards/${ID}/value?currency=usd&grade=PSA_10`],
+    ['flipzi_get_value', { card_id: ID, condition: 'lp' }, `/v1/cards/${ID}/value?condition=lp`],
+    ['flipzi_get_regions', { card_id: ID }, `/v1/cards/${ID}/regions`],
+    ['flipzi_get_price_gaps', { game: 'pokemon', buy_region: 'EU', sell_region: 'US', sell_fee_pct: 12.9, ship_cents: 500, min_evidence: 3 },
+      '/v1/market/gaps?game=pokemon&buy_region=EU&sell_region=US&min_evidence=3&sell_fee_pct=12.9&ship_cents=500&limit=10'],
+    ['flipzi_get_price_gaps', { game: 'pokemon-jp', cursor: 'abc' }, '/v1/market/gaps?game=pokemon-jp&limit=10&cursor=abc'],
+    ['flipzi_get_grading_value', { card_id: ID, assumed_grade: '9', shipping: 1500 }, `/v1/cards/${ID}/grading-value?assumed_grade=9&shipping=1500`],
+    ['flipzi_get_supply', { card_id: ID, language: 'en', condition: 'NM' }, `/v1/cards/${ID}/supply?language=en&condition=NM`],
+    ['flipzi_list_indices', { kind: 'game' }, '/v1/indices?kind=game'],
+    ['flipzi_get_index', { slug: 'pokemon-500' }, '/v1/indices/pokemon-500'],
+    ['flipzi_get_index', { slug: 'flipzi-100', history_period: '90d' }, '/v1/indices/flipzi-100/history?period=90d'],
   ];
   for (const [name, args, path] of cases) {
     const { calls, tools } = rig([{ body: { data: [], plan: 'ultra', used: 1, limit: 500, remaining: 499 } }]);
@@ -231,6 +243,8 @@ test('flipzi_account marks what the plan unlocks and offers upgrade only when on
   assert.equal(by.flipzi_get_sold_comps.needs, 'pro'); assert.equal(by.flipzi_search_sealed.needs, 'pro'); assert.equal(by.flipzi_get_box_value.needs, 'pro'); assert.equal(by.flipzi_get_box_value.available, false); assert.equal(by.flipzi_get_movers.needs, 'ultra'); assert.ok(a.upgrade);
   assert.equal(by.flipzi_lookup_card.available, true); assert.equal(by.flipzi_get_prices_bulk.needs, 'basic');
   assert.equal(by.flipzi_get_marketplace_comps.needs, 'ultra'); assert.equal(by.flipzi_get_sales.needs, 'ultra');
+  assert.equal(by.flipzi_get_value.needs, 'pro'); assert.equal(by.flipzi_get_regions.needs, 'ultra'); assert.equal(by.flipzi_list_indices.available, true);
+  assert.equal(by.flipzi_value_collection.needs, 'pro'); assert.equal(by.flipzi_get_grading_value.needs, 'ultra');
   const mega = rig([{ body: { plan: 'mega', used: 3, limit: 1000000, remaining: 999997 } }]);
   const m = JSON.parse((await mega.tools.flipzi_account.run({})).text);
   assert.ok(m.tools.every((t: any) => t.available)); assert.equal(m.upgrade, undefined);
@@ -240,8 +254,54 @@ test('flipzi_account marks what the plan unlocks and offers upgrade only when on
   assert.equal(l.upgrade, undefined);
 });
 
+test('the 1.34.0 POST tools: titles and collection rows are budgeted before sending', async () => {
+  const t = rig([{ body: { data: [] } }]);
+  const out = await t.tools.flipzi_match_titles.run({ titles: ['Charizard ex 125/197 OBF', 'PSA 10 Pikachu', ' '], game: 'pokemon' });
+  assert.equal(out.isError ?? false, false);
+  assert.equal(t.calls[0].method, 'POST'); assert.equal(t.calls[0].url, 'https://data.flipzi.io/v1/parse-title');
+  assert.deepEqual(JSON.parse(t.calls[0].body!), { titles: ['Charizard ex 125/197 OBF', 'PSA 10 Pikachu'], game: 'pokemon' });
+  assert.equal(t.client.budget.used, 2, 'one unit per title, blanks dropped');
+
+  const small = rig([{ body: { data: [] } }], { max: 3 });
+  const many = await small.tools.flipzi_match_titles.run({ titles: ['a', 'b', 'c', 'd'] });
+  assert.equal(many.isError, true); assert.equal(small.calls.length, 0, 'over the session budget: no request');
+
+  const j = rig([{ body: { data: [] } }]);
+  const items = Array.from({ length: 11 }, (_, i) => ({ name: `Card ${i}` }));
+  await j.tools.flipzi_value_collection.run({ items });
+  assert.deepEqual(JSON.parse(j.calls[0].body!), { items }); assert.equal(j.client.budget.used, 2, '11 rows = 2 units');
+
+  const c = rig([{ body: { data: [] } }]);
+  const csv = 'sep=,\nName,Set,Number,Quantity\nCharizard ex,Obsidian Flames,125,1\n\nPikachu,Base Set,58,2\n';
+  assert.equal(collectionRows(csv), 2);
+  await c.tools.flipzi_value_collection.run({ csv, source: 'collectr' });
+  assert.ok(c.calls[0].body as any instanceof FormData, 'a CSV goes up as multipart');
+  assert.equal((c.calls[0].body as any).get('source'), 'collectr');
+  assert.equal(await ((c.calls[0].body as any).get('file') as Blob).text(), csv);
+  assert.equal(c.calls[0].headers['Content-Type'], undefined, 'fetch sets the multipart boundary');
+  assert.equal(c.client.budget.used, 1);
+
+  const none = rig([{}]);
+  assert.equal((await none.tools.flipzi_value_collection.run({})).isError, true);
+  assert.equal((await none.tools.flipzi_value_collection.run({ csv, items })).isError, true);
+  assert.equal(none.calls.length, 0);
+});
+
+test('held tools are built but not offered; the index basket is trimmed', async () => {
+  const { tools } = rig([{}]);
+  for (const n of HELD_TOOLS) assert.equal(tools[n], undefined, n);
+  const cards = Array.from({ length: 100 }, (_, i) => ({ card_id: String(i) }));
+  const r = rig([{ body: { data: { slug: 'pokemon-500', constituents: { cards } } } }]);
+  const out = JSON.parse((await r.tools.flipzi_get_index.run({ slug: 'pokemon-500', basket_size: 5 })).text.split('\n')[0]);
+  assert.equal(out.data.constituents.cards.length, 5); assert.equal(out.data.constituents.cards_total, 100);
+});
+
 test('tool descriptions carry plan + unit cost from the generated spec data', () => {
   const { tools } = rig([{}]);
+  assert.match(tools.flipzi_get_value.description, /pro plan or higher; free keys cannot call it.*1 unit/s);
+  assert.match(tools.flipzi_get_price_gaps.description, /ultra plan or higher; free keys cannot call it.*5 units/s);
+  assert.match(tools.flipzi_get_supply.description, /ultra plan or higher for production use; a free key.*few calls.*2 units/s);
+  assert.match(tools.flipzi_list_indices.description, /free plan/);
   assert.match(tools.flipzi_get_sold_comps.description, /pro plan or higher.*1 unit/s);
   assert.match(tools.flipzi_get_movers.description, /ultra plan or higher.*5 units/s);
   assert.match(tools.flipzi_search_cards.description, /free plan/);
